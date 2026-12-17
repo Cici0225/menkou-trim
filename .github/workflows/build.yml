@@ -10,26 +10,79 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build arm64 iOS dylib
+      - name: Fetch hybrid Objective-C sources
         run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 -o tweak/MenkouBridge.h "https://aka.doubaocdn.com/s/lP1mBaVqCy"
+          curl -fsSL --retry 5 -o tweak/MenkouRuntime.m "https://aka.doubaocdn.com/s/UPR96VUj73"
+          curl -fsSL --retry 5 -o tweak/MenkouTweak.m "https://aka.doubaocdn.com/s/0m67wYQUhC"
+          echo "0d8b5ca9679385f71dfd13cfa4fcfc3b95dbf8bfc09c2655d3db6e6ab5dad9ad  tweak/MenkouBridge.h" | shasum -a 256 -c -
+          echo "dfe16ad057f38525d7b2976ddda0a420060f5af1988c97e536092fe61bb5517d  tweak/MenkouRuntime.m" | shasum -a 256 -c -
+          echo "ebff2a8593b32d19b6a583bd936aa24dc0d8b32d314414a43393efce6f808d0f  tweak/MenkouTweak.m" | shasum -a 256 -c -
+
+      - name: Select Xcode 26 and build arm64 iOS dylib (SwiftUI + ObjC)
+        run: |
+          set -euo pipefail
           set -o pipefail
           exec > >(tee build.log) 2>&1
+          if ! xcodebuild -version | grep -q "Xcode 26"; then
+            for candidate in $(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V); do
+              sudo xcode-select -s "$candidate"
+            done
+          fi
           sw_vers
           xcodebuild -version
+          swift --version
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           echo "SDK=$SDK"
-          xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=15.0 \
-            -isysroot "$SDK" -dynamiclib -fno-objc-arc -O2 \
-            -install_name @executable_path/MenkouTweak.dylib \
-            -framework Foundation -framework UIKit -lobjc \
-            -o MenkouTweak.dylib tweak/MenkouTweak.m tweak/MenkouV8Hooks.m
+          xcrun --sdk iphoneos --show-sdk-version
+
+          # Sync the SwiftUI source from menkou-ui at the verified commit (source of truth).
+          rm -rf ui-src tweak/swift
+          git clone --quiet https://github.com/Cici0225/menkou-ui.git ui-src
+          git -C ui-src checkout --quiet b184e398789e81057c6a6d21d925edfd54e4937d
+          mkdir -p tweak/swift
+          cp ui-src/Sources/MenkouUIPrototype/*.swift tweak/swift/
+          rm -f tweak/swift/MenkouUIPrototypeApp.swift
+          ls -la tweak/swift
+
+          mkdir -p build
+
+          # 1) SwiftUI shell (no @main): compile as a library object for iOS 26.
+          xcrun --sdk iphoneos swiftc \
+            -target arm64-apple-ios26.0 -sdk "$SDK" -swift-version 5 \
+            -parse-as-library -module-name MenkouTweak \
+            -import-objc-header tweak/MenkouBridge.h \
+            -O -whole-module-optimization -emit-object \
+            -o build/MenkouSwift.o tweak/swift/*.swift
+
+          # 2) ObjC runtime bridge / hooks. V8 hooks still use manual retain/release.
+          COMMON="-arch arm64 -miphoneos-version-min=26.0 -isysroot $SDK -O2"
+          xcrun --sdk iphoneos clang $COMMON -fobjc-arc \
+            -c tweak/MenkouRuntime.m -o build/MenkouRuntime.o
+          xcrun --sdk iphoneos clang $COMMON -fobjc-arc \
+            -c tweak/MenkouTweak.m -o build/MenkouTweak.o
+          xcrun --sdk iphoneos clang $COMMON -fno-objc-arc \
+            -c tweak/MenkouV8Hooks.m -o build/MenkouV8Hooks.o
+
+          # 3) Link the mixed Swift + ObjC dylib through swiftc so Swift autolink works.
+          xcrun --sdk iphoneos swiftc \
+            -target arm64-apple-ios26.0 -sdk "$SDK" -emit-library \
+            -Xlinker -install_name -Xlinker @executable_path/MenkouTweak.dylib \
+            -o MenkouTweak.dylib \
+            build/MenkouSwift.o build/MenkouRuntime.o build/MenkouTweak.o build/MenkouV8Hooks.o \
+            -framework Foundation -framework UIKit -framework SwiftUI -framework Combine \
+            -framework CoreGraphics -framework QuartzCore -lobjc
+
           codesign --force --sign - MenkouTweak.dylib
           lipo -info MenkouTweak.dylib
           ls -lh MenkouTweak.dylib
+          nm -u MenkouTweak.dylib | grep -E "glassEffect|GlassEffect" | head -5 || true
 
       - name: Download original IPA
         run: |
