@@ -1,0 +1,33 @@
+name: Build MenkouTweak Dylib
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build arm64 iOS dylib
+        run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=12.0 \
+            -isysroot "$SDK" -dynamiclib -fobjc-arc -O2 \
+            -framework Foundation -framework UIKit -framework ObjectiveC \
+            -o MenkouTweak.dylib tweak/MenkouTweak.m
+          codesign --force --sign - MenkouTweak.dylib
+          lipo -info MenkouTweak.dylib
+          ls -lh MenkouTweak.dylib
+
+      - name: Upload dylib to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view tweak-latest >/dev/null 2>&1 || gh release create tweak-latest --title "MenkouTweak Dylib" --notes "Automated build of MenkouTweak.dylib"
+          gh release upload tweak-latest MenkouTweak.dylib --clobber
