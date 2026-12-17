@@ -1,4 +1,5 @@
 name: Build MenkouTweak Dylib
+
 on:
   push:
     branches: [ main ]
@@ -13,26 +14,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Show runner toolchain
-        run: |
-          sw_vers
-          xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-path
-
       - name: Build arm64 iOS dylib
         run: |
+          set -o pipefail
+          exec > >(tee build.log) 2>&1
+          sw_vers
+          xcodebuild -version
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-          xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=12.0 \
-            -isysroot "$SDK" -dynamiclib -fobjc-arc -O2 \
-            -framework Foundation -framework UIKit -framework ObjectiveC \
+          echo "SDK=$SDK"
+          xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=15.0 \
+            -isysroot "$SDK" -dynamiclib -fno-objc-arc -O2 \
+            -install_name @executable_path/MenkouTweak.dylib \
+            -framework Foundation -framework UIKit -lobjc \
             -o MenkouTweak.dylib tweak/MenkouTweak.m
           codesign --force --sign - MenkouTweak.dylib
           lipo -info MenkouTweak.dylib
           ls -lh MenkouTweak.dylib
 
-      - name: Upload dylib to release
+      - name: Publish dylib and build log
+        if: always()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release view tweak-latest >/dev/null 2>&1 || gh release create tweak-latest --title "MenkouTweak Dylib" --notes "Automated build of MenkouTweak.dylib"
-          gh release upload tweak-latest MenkouTweak.dylib --clobber
+          if [ -f build.log ]; then gh release upload tweak-latest build.log --clobber; fi
+          if [ -f MenkouTweak.dylib ]; then gh release upload tweak-latest MenkouTweak.dylib --clobber; fi
