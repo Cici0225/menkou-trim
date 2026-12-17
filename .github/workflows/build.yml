@@ -1,4 +1,4 @@
-name: Build MenkouTweak Dylib
+name: Build MenkouTweak Dylib and Trimmed IPA
 
 on:
   push:
@@ -31,11 +31,45 @@ jobs:
           lipo -info MenkouTweak.dylib
           ls -lh MenkouTweak.dylib
 
-      - name: Publish dylib and build log
+      - name: Download original IPA
+        run: |
+          set -euo pipefail
+          curl -L --fail --retry 5 --retry-delay 5 -o orig.ipa "https://filebin.net/menkou-orig-20261217-a7f3/menkou_orig.ipa"
+          ls -l orig.ipa
+          echo "25bbfb52ec89f03d94960077d810ae98ec5f7f99c481321b20230746830dd82e  orig.ipa" | shasum -a 256 -c -
+          mkdir -p orig
+          unzip -q orig.ipa -d orig
+          ls -l orig/Payload/VideoGo.app/Myiosbp.dylib orig/Payload/VideoGo.app/VideoGo
+
+      - name: Install Pillow
+        run: |
+          set -euo pipefail
+          python3 -m venv venv
+          ./venv/bin/python -m pip install --quiet --upgrade pip
+          ./venv/bin/python -m pip install --quiet pillow
+
+      - name: Build trimmed IPA
+        run: |
+          set -euo pipefail
+          set -o pipefail
+          exec > >(tee package.log) 2>&1
+          ./venv/bin/python patch_ipa_v2.py \
+            --src orig.ipa \
+            --orig-workdir orig \
+            --dylib MenkouTweak.dylib \
+            --out Menkou_7.9.9_trim_v5_unsigned.ipa \
+            --workdir work \
+            --outdir .
+          ls -lh Menkou_7.9.9_trim_v5_unsigned.ipa
+          shasum -a 256 Menkou_7.9.9_trim_v5_unsigned.ipa | tee sha256.txt
+          md5 Menkou_7.9.9_trim_v5_unsigned.ipa | tee md5.txt
+
+      - name: Publish trimmed IPA, dylib and logs
         if: always()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view tweak-latest >/dev/null 2>&1 || gh release create tweak-latest --title "MenkouTweak Dylib" --notes "Automated build of MenkouTweak.dylib"
-          if [ -f build.log ]; then gh release upload tweak-latest build.log --clobber; fi
-          if [ -f MenkouTweak.dylib ]; then gh release upload tweak-latest MenkouTweak.dylib --clobber; fi
+          gh release view tweak-latest >/dev/null 2>&1 || gh release create tweak-latest --title "MenkouTweak Dylib" --notes "Automated build of MenkouTweak.dylib and trimmed IPA"
+          for f in build.log package.log sha256.txt md5.txt gear_preview.png MenkouTweak.dylib Menkou_7.9.9_trim_v5_unsigned.ipa; do
+            if [ -f "$f" ]; then gh release upload tweak-latest "$f" --clobber; fi
+          done
