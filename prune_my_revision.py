@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """v7: physically drop Metro modules in ModuleMyRevision that are unreachable from the new entry."""
-import argparse, hashlib, json, os, re, shutil, zipfile
+import argparse, hashlib, json, os, re, shutil, subprocess, tempfile, zipfile
 
 JS_REL = "Payload/VideoGo.app/YSRNResources.bundle/ModuleMyRevision/biz.modulemyrevision.ios.js"
 META_REL = "Payload/VideoGo.app/YSRNResources.bundle/ModuleMyRevision/bundle.json"
@@ -48,14 +48,20 @@ def main():
         meta["fileMD5"] = hashlib.md5(js_new).hexdigest()
         meta_new = json.dumps(meta, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         print("[v7] old js %d bytes -> new js %d bytes, md5=%s" % (len(js_raw), len(js_new), meta["fileMD5"]))
-        with zipfile.ZipFile(args.out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zout:
-            for info in zin.infolist():
-                if info.filename == JS_REL:
-                    zout.writestr(info, js_new)
-                elif info.filename == META_REL:
-                    zout.writestr(info, meta_new)
-                else:
-                    zout.writestr(info, zin.read(info.filename))
+    shutil.copy2(args.inp, args.out)
+    tmp = tempfile.mkdtemp(prefix="v7prune_")
+    try:
+        for rel, data in ((JS_REL, js_new), (META_REL, meta_new)):
+            dst = os.path.join(tmp, rel)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with open(dst, "wb") as f:
+                f.write(data)
+        subprocess.check_call(["zip", "-q", "-9", os.path.abspath(args.out), JS_REL, META_REL], cwd=tmp)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    with zipfile.ZipFile(args.out) as zchk:
+        assert hashlib.md5(zchk.read(JS_REL)).hexdigest() == meta["fileMD5"]
+        assert json.loads(zchk.read(META_REL).decode("utf-8"))["fileMD5"] == meta["fileMD5"]
     print("[v7] wrote %s (%d bytes)" % (args.out, os.path.getsize(args.out)))
 
 
