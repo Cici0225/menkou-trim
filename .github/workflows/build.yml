@@ -57,12 +57,16 @@ jobs:
             --src orig.ipa \
             --orig-workdir orig \
             --dylib MenkouTweak.dylib \
-            --out Menkou_7.9.9_trim_v5_unsigned.ipa \
+            --out Menkou_7.9.9_trim_v7_base_unsigned.ipa \
             --workdir work \
             --outdir .
-          ls -lh Menkou_7.9.9_trim_v5_unsigned.ipa
-          shasum -a 256 Menkou_7.9.9_trim_v5_unsigned.ipa | tee sha256.txt
-          md5 Menkou_7.9.9_trim_v5_unsigned.ipa | tee md5.txt
+          ./venv/bin/python prune_my_revision.py \
+            --in Menkou_7.9.9_trim_v7_base_unsigned.ipa \
+            --out Menkou_7.9.9_trim_v7_unsigned.ipa
+          rm -f Menkou_7.9.9_trim_v7_base_unsigned.ipa
+          ls -lh Menkou_7.9.9_trim_v7_unsigned.ipa
+          shasum -a 256 Menkou_7.9.9_trim_v7_unsigned.ipa | tee sha256.txt
+          md5 Menkou_7.9.9_trim_v7_unsigned.ipa | tee md5.txt
 
       - name: Publish trimmed IPA, dylib and logs
         if: always()
@@ -70,6 +74,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release view tweak-latest >/dev/null 2>&1 || gh release create tweak-latest --title "MenkouTweak Dylib" --notes "Automated build of MenkouTweak.dylib and trimmed IPA"
-          for f in build.log package.log sha256.txt md5.txt gear_preview.png MenkouTweak.dylib Menkou_7.9.9_trim_v5_unsigned.ipa; do
+          for f in build.log package.log sha256.txt md5.txt gear_preview.png MenkouTweak.dylib Menkou_7.9.9_trim_v7_unsigned.ipa; do
             if [ -f "$f" ]; then gh release upload tweak-latest "$f" --clobber; fi
           done
