@@ -19,10 +19,10 @@ jobs:
         run: |
           set -euo pipefail
           curl -fsSL --retry 5 -o tweak/MenkouBridge.h "https://aka.doubaocdn.com/s/lP1mBaVqCy"
-          curl -fsSL --retry 5 -o tweak/MenkouRuntime.m "https://aka.doubaocdn.com/s/oPAgyOuUBm"
+          curl -fsSL --retry 5 -o tweak/MenkouRuntime.m "https://aka.doubaocdn.com/s/b80L6eV50U"
           curl -fsSL --retry 5 -o tweak/MenkouTweak.m "https://aka.doubaocdn.com/s/0m67wYQUhC"
           echo "0d8b5ca9679385f71dfd13cfa4fcfc3b95dbf8bfc09c2655d3db6e6ab5dad9ad  tweak/MenkouBridge.h" | shasum -a 256 -c -
-          echo "6acaf4a9f47d64d66200da98ae1c59b9ad295179c4fc5c7ffedb3fa3ffb5894a  tweak/MenkouRuntime.m" | shasum -a 256 -c -
+          echo "097fd1b6563422d456faf9d02455134bd18a235967d36af96f2f48c53ee29b44  tweak/MenkouRuntime.m" | shasum -a 256 -c -
           echo "ebff2a8593b32d19b6a583bd936aa24dc0d8b32d314414a43393efce6f808d0f  tweak/MenkouTweak.m" | shasum -a 256 -c -
 
       - name: Select Xcode 26 and build arm64 iOS dylib (SwiftUI + ObjC)
