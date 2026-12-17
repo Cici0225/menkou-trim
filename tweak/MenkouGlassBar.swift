@@ -129,14 +129,18 @@ struct MenkouGlassBarView: View {
 // MARK: - Host
 
 private final class MenkouGlassBarHost: UIViewController {
-    weak var tabBarController: UITabBarController?
+    // Uses UIViewController's own inherited `tabBarController` property:
+    // this controller is added as a child of the UITabBarController.
     let model = MenkouGlassBarModel()
     private var hosting: UIHostingController<MenkouGlassBarView>?
     private var timer: Timer?
 
-    init(tabBarController: UITabBarController) {
-        self.tabBarController = tabBarController
-        super.init(nibName: nil, bundle: nil)
+    override init(nibName nibNameOrNil: String?, bundle nibBundleOrNil: Bundle?) {
+        super.init(nibName: nibNameOrNil, bundle: nibBundleOrNil)
+    }
+
+    convenience init() {
+        self.init(nibName: nil, bundle: nil)
     }
 
     required init?(coder: NSCoder) {
@@ -259,7 +263,7 @@ public func menkouInstallGlassBarEntry(_ tabBarPointer: UnsafeMutableRawPointer)
             existing.view.removeFromSuperview()
             existing.removeFromParent()
         }
-        let host = MenkouGlassBarHost(tabBarController: tbc)
+        let host = MenkouGlassBarHost()
         tbc.addChild(host)
         tbc.view.addSubview(host.view)
         host.didMove(toParent: tbc)

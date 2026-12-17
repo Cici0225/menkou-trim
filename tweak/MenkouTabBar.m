@@ -17,6 +17,7 @@
 static UITabBarController *gTabBarController = nil;
 static id gSearchDelegate = nil;
 static NSString *gMessageBadgeText = nil;
+static BOOL gMessageBadgeInitialized = NO;
 
 static IMP origSetConfig = NULL;
 static IMP origTabbarVC = NULL;
@@ -35,34 +36,24 @@ static inline BOOL MenkouResponds(id obj, const char *name) {
     return obj && [obj respondsToSelector:sel_registerName(name)];
 }
 
-static NSString *MenkouTabIconPath(BOOL dark, int index) {
-    NSBundle *mainBundle = [NSBundle mainBundle];
-    NSString *bundlePath = [mainBundle pathForResource:@"YSTabbarModule" ofType:@"bundle"];
-    if (!bundlePath.length) return nil;
-    NSBundle *b = [NSBundle bundleWithPath:bundlePath];
-    if (!b) return nil;
-    NSString *resource = [NSString stringWithFormat:@"%@%d", dark ? @"tabIcon_dark" : @"tabIcon", index];
-    return [b pathForResource:resource ofType:@"json"];
-}
-
-static id MenkouMakeItem(NSString *title, int iconIndex) {
-    Class cls = objc_getClass("YSTabbarItemConfig");
-    if (!cls) return nil;
-    id item = [[cls alloc] init];
-    if (!item) return nil;
-    @try {
-        [item setValue:title forKey:@"title"];
-        NSString *json = MenkouTabIconPath(NO, iconIndex);
-        NSString *jsonDark = MenkouTabIconPath(YES, iconIndex);
-        if (json) [item setValue:json forKey:@"jsonPath"];
-        if (jsonDark) [item setValue:jsonDark forKey:@"darkJsonPath"];
-        [item setValue:@"" forKey:@"iconUrl"];
-        [item setValue:@"" forKey:@"normalImageName"];
-        [item setValue:@"" forKey:@"selectImageName"];
-    } @catch (NSException *e) {
-        (void)e;
+// Find the actual home controller inside the original nav controller. The
+// six search callbacks live on YSHomeController, not on its navigation shell.
+static id MenkouResolveHomeController(id home) {
+    if (!home) return nil;
+    SEL probe = sel_registerName("searchGroupResourceCtrller:didSelectGroup:");
+    if ([home respondsToSelector:probe]) return home;
+    if ([home isKindOfClass:[UINavigationController class]]) {
+        UINavigationController *nav = (UINavigationController *)home;
+        for (UIViewController *vc in nav.viewControllers) {
+            if ([vc respondsToSelector:probe]) return vc;
+        }
+        if ([nav.topViewController respondsToSelector:probe]) return nav.topViewController;
     }
-    return item; // caller owns
+    @try {
+        id root = [home valueForKey:@"rootViewController"];
+        if (root && root != home && [root respondsToSelector:probe]) return root;
+    } @catch (NSException *e) { (void)e; }
+    return home;
 }
 
 static id MenkouCreateSettingsViewController(void) {
@@ -160,7 +151,7 @@ static id MenkouNavigationWithRoot(id root) {
            tabBarController:(UITabBarController *)tabBarController {
     self = [super init];
     if (self) {
-        _home = home;
+        _home = MenkouResolveHomeController(home);
         _searchController = searchController;
         _tabBarController = tabBarController;
     }
@@ -168,10 +159,20 @@ static id MenkouNavigationWithRoot(id root) {
 }
 
 - (void)forwardResultToHome:(SEL)cmd arg:(id)arg {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self forwardResultToHome:cmd arg:arg];
+        });
+        return;
+    }
     // Make the home tab visible first so the home controller's push/present
     // happens on a controller that is actually in the window.
     if (_tabBarController && _tabBarController.selectedIndex != 0) {
         [_tabBarController setSelectedIndex:0];
+        id tabBar = [_tabBarController tabBar];
+        if (tabBar && [tabBar respondsToSelector:NSSelectorFromString(@"selectIndex:")]) {
+            ((void (*)(id, SEL, long))objc_msgSend)(tabBar, NSSelectorFromString(@"selectIndex:"), 0L);
+        }
     }
     if (_home && [_home respondsToSelector:cmd]) {
         ((void (*)(id, SEL, id, id))objc_msgSend)(_home, cmd, _searchController, arg);
@@ -218,10 +219,14 @@ static void MenkouUpdateBadgeFromValue(NSInteger value) {
         if (value >= 100) text = @"99+";
         else text = [NSString stringWithFormat:@"%ld", (long)value];
     }
-    if (gMessageBadgeText && [gMessageBadgeText isEqualToString:text]) return;
+    if (gMessageBadgeText && [gMessageBadgeText isEqualToString:text]) {
+        gMessageBadgeInitialized = YES;
+        return;
+    }
     [text retain];
     [gMessageBadgeText release];
     gMessageBadgeText = text;
+    gMessageBadgeInitialized = YES;
 }
 
 static NSString *MenkouExtractLabelText(UIView *view) {
@@ -238,7 +243,10 @@ static NSString *MenkouExtractLabelText(UIView *view) {
 }
 
 NSString *MenkouCurrentMessageBadgeText(void) {
-    if (gMessageBadgeText.length > 0) return gMessageBadgeText;
+    // Once the original badge service has reported any value (including 0),
+    // trust it completely. Never fall back to a possibly stale native badge
+    // view after the unread count has been cleared.
+    if (gMessageBadgeInitialized) return gMessageBadgeText ?: @"";
 
     // Fallback: read the original badge view at zero-based tab index 1.
     Class cfgCls = objc_getClass("YSBadgeConfig");
@@ -287,27 +295,9 @@ void MenkouSelectTab(NSInteger index) {
 #pragma mark - Hooks
 
 static void hookSetConfig(id self, SEL _cmd, id config) {
-    @try {
-        if (config) {
-            NSArray *titles = @[ @"萤石", @"消息", @"设置", @"搜索" ];
-            // prune_v8 keeps tabIcon0 (house) and tabIcon4 (gear) only; the
-            // legacy bar is hidden, so all non-settings items safely point at 0.
-            int icons[4] = { 0, 0, 4, 0 };
-            NSMutableArray *newItems = [NSMutableArray arrayWithCapacity:4];
-            for (int i = 0; i < 4; i++) {
-                id item = MenkouMakeItem(titles[i], icons[i]);
-                if (item) {
-                    [newItems addObject:item];
-                    [item release];
-                }
-            }
-            if (newItems.count == 4) {
-                [config setValue:[NSArray arrayWithArray:newItems] forKey:@"tabitems"];
-            }
-        }
-    } @catch (NSException *e) {
-        (void)e;
-    }
+    // Keep the original config untouched: the legacy bar is invisible and the
+    // SwiftUI bar draws its own labels/icons. This avoids depending on any
+    // pruned tabIcon1/2/3 resources or partially-filled item configs.
     if (origSetConfig) ((void (*)(id, SEL, id))origSetConfig)(self, _cmd, config);
     @try {
         if ([self isKindOfClass:[UITabBar class]]) {

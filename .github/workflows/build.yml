@@ -20,13 +20,14 @@ jobs:
           set -euo pipefail
           set -o pipefail
           exec > >(tee build.log) 2>&1
-          if ! xcodebuild -version | grep -q "Xcode 26"; then
+          XCODE_VER=$(xcodebuild -version 2>&1 || true)
+          echo "$XCODE_VER"
+          if ! echo "$XCODE_VER" | grep -q "Xcode 26"; then
             for candidate in $(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V); do
               sudo xcode-select -s "$candidate"
             done
+            xcodebuild -version
           fi
-          sw_vers
-          xcodebuild -version
           swift --version
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           echo "SDK=$SDK"
