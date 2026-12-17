@@ -32,7 +32,7 @@ static BOOL isBlockedBiz(NSString *biz) {
 static UIViewController *makeTrimmedPlaceholderVC(void) {
     UIViewController *vc = [[[UIViewController alloc] init] autorelease];
     vc.view.backgroundColor = [UIColor colorWithWhite:0.96 alpha:1.0];
-    UILabel *label = [[[UILabel alloc] initWithFrame:CGRectZero] autorelease];
+    UILabel *label = [[[UILabel alloc] initWithFrame:CGRectMake(0, 0, 0, 0)] autorelease];
     label.text = @"此页面已精简";
     label.textAlignment = NSTextAlignmentCenter;
     label.textColor = [UIColor colorWithWhite:0.45 alpha:1.0];
@@ -124,7 +124,6 @@ static BOOL hookNo1(id self, SEL _cmd, id a) { (void)self; (void)_cmd; (void)a; 
 static id hookNil(id self, SEL _cmd) { (void)self; (void)_cmd; return nil; }
 
 static void installAdHooks(void) {
-    // 开屏/配置/请求/横幅/浮标/激励视频全部短路
     installInstanceHook("YSAdvSDKSplashManager", "checkAD:", (IMP)hookNoop1);
     installInstanceHook("YSAdvSDKConfigManager", "getSplashShow:", (IMP)hookNo1);
     installInstanceHook("YSAdvSDKConfigManager", "loadAdvConfig", (IMP)hookNoop0);
