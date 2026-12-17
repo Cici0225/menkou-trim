@@ -28,6 +28,9 @@ jobs:
           PY
           python3 tools/apply_v13.py
 
+      - name: Apply v14 message tab root refactor
+        run: python3 tools/apply_v14.py
+
       - name: Build arm64 iOS dylib (ObjC hooks + SwiftUI Liquid Glass bar)
         run: |
           set -euo pipefail
