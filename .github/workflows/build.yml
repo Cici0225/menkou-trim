@@ -41,6 +41,25 @@ jobs:
           unzip -q orig.ipa -d orig
           ls -l orig/Payload/VideoGo.app/Myiosbp.dylib orig/Payload/VideoGo.app/VideoGo
 
+      - name: Build tiny ad stub frameworks
+        run: |
+          set -euo pipefail
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          for spec in "KS:KSAdSDK" "GDT:GDTMobSDK" "QM:QuMengAdSDK" "JT:JTAdSDK"; do
+            macro="${spec%%:*}"
+            fw="${spec##*:}"
+            dir="stubs/out/${fw}.framework"
+            mkdir -p "$dir"
+            xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=15.0 \
+              -isysroot "$SDK" -dynamiclib -fno-objc-arc -O2 -DSTUB_${macro} \
+              -install_name "@rpath/${fw}.framework/${fw}" \
+              -framework Foundation -framework UIKit -lobjc \
+              -o "$dir/${fw}" stubs/ad_stubs.m
+            cp "orig/Payload/VideoGo.app/Frameworks/${fw}.framework/Info.plist" "$dir/Info.plist"
+            codesign --force --sign - "$dir"
+          done
+          find stubs/out -maxdepth 3 -type f -exec ls -l {} +
+
       - name: Install Pillow
         run: |
           set -euo pipefail
@@ -57,19 +76,23 @@ jobs:
             --src orig.ipa \
             --orig-workdir orig \
             --dylib MenkouTweak.dylib \
-            --out Menkou_7.9.9_trim_v8_stage1_unsigned.ipa \
+            --out Menkou_7.9.9_trim_v9_stage1_unsigned.ipa \
             --workdir work \
             --outdir .
           ./venv/bin/python prune_my_revision.py \
-            --in Menkou_7.9.9_trim_v8_stage1_unsigned.ipa \
-            --out Menkou_7.9.9_trim_v8_stage2_unsigned.ipa
+            --in Menkou_7.9.9_trim_v9_stage1_unsigned.ipa \
+            --out Menkou_7.9.9_trim_v9_stage2_unsigned.ipa
           ./venv/bin/python prune_v8.py \
-            --in Menkou_7.9.9_trim_v8_stage2_unsigned.ipa \
-            --out Menkou_7.9.9_trim_v8_unsigned.ipa
-          rm -f Menkou_7.9.9_trim_v8_stage1_unsigned.ipa Menkou_7.9.9_trim_v8_stage2_unsigned.ipa
-          ls -lh Menkou_7.9.9_trim_v8_unsigned.ipa
-          shasum -a 256 Menkou_7.9.9_trim_v8_unsigned.ipa | tee sha256.txt
-          md5 Menkou_7.9.9_trim_v8_unsigned.ipa | tee md5.txt
+            --in Menkou_7.9.9_trim_v9_stage2_unsigned.ipa \
+            --out Menkou_7.9.9_trim_v9_stage3_unsigned.ipa
+          ./venv/bin/python prune_v9.py \
+            --in Menkou_7.9.9_trim_v9_stage3_unsigned.ipa \
+            --out Menkou_7.9.9_trim_v9_unsigned.ipa \
+            --stub-dir stubs/out
+          rm -f Menkou_7.9.9_trim_v9_stage1_unsigned.ipa Menkou_7.9.9_trim_v9_stage2_unsigned.ipa Menkou_7.9.9_trim_v9_stage3_unsigned.ipa
+          ls -lh Menkou_7.9.9_trim_v9_unsigned.ipa
+          shasum -a 256 Menkou_7.9.9_trim_v9_unsigned.ipa | tee sha256.txt
+          md5 Menkou_7.9.9_trim_v9_unsigned.ipa | tee md5.txt
 
       - name: Publish trimmed IPA, dylib and logs
         if: always()
@@ -77,6 +100,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release view tweak-latest >/dev/null 2>&1 || gh release create tweak-latest --title "MenkouTweak Dylib" --notes "Automated build of MenkouTweak.dylib and trimmed IPA"
-          for f in build.log package.log sha256.txt md5.txt gear_preview.png MenkouTweak.dylib Menkou_7.9.9_trim_v8_unsigned.ipa; do
+          for f in build.log package.log sha256.txt md5.txt gear_preview.png MenkouTweak.dylib Menkou_7.9.9_trim_v9_unsigned.ipa; do
             if [ -f "$f" ]; then gh release upload tweak-latest "$f" --clobber; fi
           done
