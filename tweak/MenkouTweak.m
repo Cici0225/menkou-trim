@@ -10,7 +10,7 @@ static id msg0(id obj, const char *name) {
     return ((id (*)(id, SEL))objc_msgSend)(obj, sel_registerName(name));
 }
 static id msgC(id obj, const char *name) {
-    return ((id (*)(id, SEL))objc_msgSend)((id)objc_getClass(name), sel_registerName(name));
+    return ((id (*)(id, SEL))objc_msgSend)(obj, sel_registerName(name));
 }
 static id msg1(id obj, const char *name, id a) {
     return ((id (*)(id, SEL, id))objc_msgSend)(obj, sel_registerName(name), a);
@@ -56,9 +56,7 @@ static id createSettingsViewController(void) {
         }
     }
 
-    NSDictionary *params = @{
-        @"biz": @"ModuleMySetting",
-        @"entry": @"setting",
+    NSDictionary *extra = @{
         @"isLogin": @(sessionId.length > 0),
         @"userName": userName,
         @"isStarTheme": @(isStarTheme),
@@ -66,13 +64,17 @@ static id createSettingsViewController(void) {
         @"fromKey": @"MenkouSettingsTab"
     };
 
+    SEL sBiz = sel_registerName("pageCommonRNViewControllerWithBiz:andEntry:andParams:");
+    if ([wrapper respondsToSelector:sBiz]) {
+        id vc = ((id (*)(id, SEL, id, id, id))objc_msgSend)((id)wrapper, sBiz, @"ModuleMySetting", @"setting", extra);
+        if (vc) return vc;
+    }
     SEL s1 = sel_registerName("pageCommonRNViewControllerWithParams:");
     if ([wrapper respondsToSelector:s1]) {
-        return msg1((id)wrapper, "pageCommonRNViewControllerWithParams:", params);
-    }
-    SEL s2 = sel_registerName("pageCommonRNViewControllerWithBiz:andEntry:andParams:");
-    if ([wrapper respondsToSelector:s2]) {
-        return ((id (*)(id, SEL, id, id, id))objc_msgSend)((id)wrapper, s2, @"ModuleMySetting", @"setting", params);
+        NSMutableDictionary *params = [extra mutableCopy];
+        params[@"biz"] = @"ModuleMySetting";
+        params[@"entry"] = @"setting";
+        return msg1((id)wrapper, "pageCommonRNViewControllerWithParams:", [params copy]);
     }
     return nil;
 }
@@ -88,9 +90,11 @@ static id hookTabbarVC(id self, SEL _cmd) {
 
     Class navCls = objc_getClass("YSNavigationViewController");
     if (!navCls) navCls = [UINavigationController class];
+    SEL initSel = sel_registerName("initWithRootViewController:");
     id nav = nil;
-    if ([navCls respondsToSelector:sel_registerName("initWithRootViewController:")]) {
-        nav = msg1([navCls alloc], "initWithRootViewController:", settings);
+    if (navCls && class_getInstanceMethod(navCls, initSel)) {
+        id allocNav = msg0((id)navCls, "alloc");
+        if (allocNav) nav = msg1(allocNav, "initWithRootViewController:", settings);
     }
     if (!nav) return vc;
 
