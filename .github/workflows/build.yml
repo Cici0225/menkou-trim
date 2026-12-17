@@ -15,17 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Fetch hybrid Objective-C sources
-        run: |
-          set -euo pipefail
-          curl -fsSL --retry 5 -o tweak/MenkouBridge.h "https://aka.doubaocdn.com/s/lP1mBaVqCy"
-          curl -fsSL --retry 5 -o tweak/MenkouRuntime.m "https://aka.doubaocdn.com/s/b80L6eV50U"
-          curl -fsSL --retry 5 -o tweak/MenkouTweak.m "https://aka.doubaocdn.com/s/0m67wYQUhC"
-          echo "0d8b5ca9679385f71dfd13cfa4fcfc3b95dbf8bfc09c2655d3db6e6ab5dad9ad  tweak/MenkouBridge.h" | shasum -a 256 -c -
-          echo "097fd1b6563422d456faf9d02455134bd18a235967d36af96f2f48c53ee29b44  tweak/MenkouRuntime.m" | shasum -a 256 -c -
-          echo "ebff2a8593b32d19b6a583bd936aa24dc0d8b32d314414a43393efce6f808d0f  tweak/MenkouTweak.m" | shasum -a 256 -c -
-
-      - name: Select Xcode 26 and build arm64 iOS dylib (SwiftUI + ObjC)
+      - name: Build arm64 iOS dylib (ObjC hooks + SwiftUI Liquid Glass bar)
         run: |
           set -euo pipefail
           set -o pipefail
@@ -42,45 +32,37 @@ jobs:
           echo "SDK=$SDK"
           xcrun --sdk iphoneos --show-sdk-version
 
-          # Sync the SwiftUI source from menkou-ui main (prototype stub excluded).
-          rm -rf ui-src tweak/swift
-          git clone --quiet --depth 1 --branch main https://github.com/Cici0225/menkou-ui.git ui-src
-          mkdir -p tweak/swift
-          cp ui-src/Sources/MenkouUIPrototype/*.swift tweak/swift/
-          rm -f tweak/swift/MenkouUIPrototypeApp.swift tweak/swift/MenkouRuntimeStub.swift
-          ls -la tweak/swift
-
           mkdir -p build
 
-          # 1) SwiftUI shell (no @main): compile as a library object for iOS 26.
+          # 1) SwiftUI Liquid Glass tab bar, compiled for iOS 26+ (device is iOS 27.3).
           xcrun --sdk iphoneos swiftc \
             -target arm64-apple-ios26.0 -sdk "$SDK" -swift-version 5 \
             -parse-as-library -module-name MenkouTweak \
             -import-objc-header tweak/MenkouBridge.h \
             -O -whole-module-optimization -emit-object \
-            -o build/MenkouSwift.o tweak/swift/*.swift
+            -o build/MenkouGlassBar.o tweak/MenkouGlassBar.swift
 
-          # 2) ObjC runtime bridge / hooks. V8 hooks still use manual retain/release.
-          COMMON="-arch arm64 -miphoneos-version-min=26.0 -isysroot $SDK -O2"
-          xcrun --sdk iphoneos clang $COMMON -fobjc-arc \
-            -c tweak/MenkouRuntime.m -o build/MenkouRuntime.o
-          xcrun --sdk iphoneos clang $COMMON -fobjc-arc \
+          # 2) Objective-C hooks (v8 pruning + four-tab bar + badge routing).
+          COMMON="-arch arm64 -miphoneos-version-min=15.0 -isysroot $SDK -O2"
+          xcrun --sdk iphoneos clang $COMMON -fno-objc-arc \
+            -c tweak/MenkouTabBar.m -o build/MenkouTabBar.o
+          xcrun --sdk iphoneos clang $COMMON -fno-objc-arc \
             -c tweak/MenkouTweak.m -o build/MenkouTweak.o
           xcrun --sdk iphoneos clang $COMMON -fno-objc-arc \
             -c tweak/MenkouV8Hooks.m -o build/MenkouV8Hooks.o
 
-          # 3) Link the mixed Swift + ObjC dylib through swiftc so Swift autolink works.
+          # 3) Link mixed Swift + ObjC dylib through swiftc so Swift autolink works.
           xcrun --sdk iphoneos swiftc \
             -target arm64-apple-ios26.0 -sdk "$SDK" -emit-library \
             -Xlinker -install_name -Xlinker @executable_path/MenkouTweak.dylib \
             -o MenkouTweak.dylib \
-            build/MenkouSwift.o build/MenkouRuntime.o build/MenkouTweak.o build/MenkouV8Hooks.o \
+            build/MenkouGlassBar.o build/MenkouTabBar.o build/MenkouTweak.o build/MenkouV8Hooks.o \
             -framework Foundation -framework UIKit -framework SwiftUI -framework Combine \
             -framework CoreGraphics -framework QuartzCore -lobjc
-
           codesign --force --sign - MenkouTweak.dylib
           lipo -info MenkouTweak.dylib
           ls -lh MenkouTweak.dylib
+          nm -gU MenkouTweak.dylib | grep -E "MenkouInstallGlassBar|MenkouSelectTab|MenkouCurrentMessageBadgeText" || true
           nm -u MenkouTweak.dylib | grep -E "glassEffect|GlassEffect" | head -5 || true
 
       - name: Download original IPA
@@ -128,23 +110,23 @@ jobs:
             --src orig.ipa \
             --orig-workdir orig \
             --dylib MenkouTweak.dylib \
-            --out Menkou_7.9.9_trim_v9_stage1_unsigned.ipa \
+            --out Menkou_7.9.9_trim_v9_glassbar_stage1_unsigned.ipa \
             --workdir work \
             --outdir .
           ./venv/bin/python prune_my_revision.py \
-            --in Menkou_7.9.9_trim_v9_stage1_unsigned.ipa \
-            --out Menkou_7.9.9_trim_v9_stage2_unsigned.ipa
+            --in Menkou_7.9.9_trim_v9_glassbar_stage1_unsigned.ipa \
+            --out Menkou_7.9.9_trim_v9_glassbar_stage2_unsigned.ipa
           ./venv/bin/python prune_v8.py \
-            --in Menkou_7.9.9_trim_v9_stage2_unsigned.ipa \
-            --out Menkou_7.9.9_trim_v9_stage3_unsigned.ipa
+            --in Menkou_7.9.9_trim_v9_glassbar_stage2_unsigned.ipa \
+            --out Menkou_7.9.9_trim_v9_glassbar_stage3_unsigned.ipa
           ./venv/bin/python prune_v9.py \
-            --in Menkou_7.9.9_trim_v9_stage3_unsigned.ipa \
-            --out Menkou_7.9.9_trim_v9_unsigned.ipa \
+            --in Menkou_7.9.9_trim_v9_glassbar_stage3_unsigned.ipa \
+            --out Menkou_7.9.9_trim_v9_glassbar_unsigned.ipa \
             --stub-dir stubs/out
-          rm -f Menkou_7.9.9_trim_v9_stage1_unsigned.ipa Menkou_7.9.9_trim_v9_stage2_unsigned.ipa Menkou_7.9.9_trim_v9_stage3_unsigned.ipa
-          ls -lh Menkou_7.9.9_trim_v9_unsigned.ipa
-          shasum -a 256 Menkou_7.9.9_trim_v9_unsigned.ipa | tee sha256.txt
-          md5 Menkou_7.9.9_trim_v9_unsigned.ipa | tee md5.txt
+          rm -f Menkou_7.9.9_trim_v9_glassbar_stage1_unsigned.ipa Menkou_7.9.9_trim_v9_glassbar_stage2_unsigned.ipa Menkou_7.9.9_trim_v9_glassbar_stage3_unsigned.ipa
+          ls -lh Menkou_7.9.9_trim_v9_glassbar_unsigned.ipa
+          shasum -a 256 Menkou_7.9.9_trim_v9_glassbar_unsigned.ipa | tee sha256.txt
+          md5 Menkou_7.9.9_trim_v9_glassbar_unsigned.ipa | tee md5.txt
 
       - name: Publish trimmed IPA, dylib and logs
         if: always()
@@ -152,6 +134,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release view tweak-latest >/dev/null 2>&1 || gh release create tweak-latest --title "MenkouTweak Dylib" --notes "Automated build of MenkouTweak.dylib and trimmed IPA"
-          for f in build.log package.log sha256.txt md5.txt gear_preview.png MenkouTweak.dylib Menkou_7.9.9_trim_v9_unsigned.ipa; do
+          for f in build.log package.log sha256.txt md5.txt MenkouTweak.dylib Menkou_7.9.9_trim_v9_glassbar_unsigned.ipa; do
             if [ -f "$f" ]; then gh release upload tweak-latest "$f" --clobber; fi
           done
