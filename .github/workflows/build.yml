@@ -19,10 +19,10 @@ jobs:
         run: |
           set -euo pipefail
           curl -fsSL --retry 5 -o tweak/MenkouBridge.h "https://aka.doubaocdn.com/s/lP1mBaVqCy"
-          curl -fsSL --retry 5 -o tweak/MenkouRuntime.m "https://aka.doubaocdn.com/s/UPR96VUj73"
+          curl -fsSL --retry 5 -o tweak/MenkouRuntime.m "https://aka.doubaocdn.com/s/xkneUV42Vq"
           curl -fsSL --retry 5 -o tweak/MenkouTweak.m "https://aka.doubaocdn.com/s/0m67wYQUhC"
           echo "0d8b5ca9679385f71dfd13cfa4fcfc3b95dbf8bfc09c2655d3db6e6ab5dad9ad  tweak/MenkouBridge.h" | shasum -a 256 -c -
-          echo "dfe16ad057f38525d7b2976ddda0a420060f5af1988c97e536092fe61bb5517d  tweak/MenkouRuntime.m" | shasum -a 256 -c -
+          echo "4217ce9e9a8bb72bfce58416a343daeff2b000926895ca04bfcbb08ae814e268  tweak/MenkouRuntime.m" | shasum -a 256 -c -
           echo "ebff2a8593b32d19b6a583bd936aa24dc0d8b32d314414a43393efce6f808d0f  tweak/MenkouTweak.m" | shasum -a 256 -c -
 
       - name: Select Xcode 26 and build arm64 iOS dylib (SwiftUI + ObjC)
@@ -42,13 +42,12 @@ jobs:
           echo "SDK=$SDK"
           xcrun --sdk iphoneos --show-sdk-version
 
-          # Sync the SwiftUI source from menkou-ui at the verified commit (source of truth).
+          # Sync the SwiftUI source from menkou-ui main (prototype stub excluded).
           rm -rf ui-src tweak/swift
-          git clone --quiet https://github.com/Cici0225/menkou-ui.git ui-src
-          git -C ui-src checkout --quiet b184e398789e81057c6a6d21d925edfd54e4937d
+          git clone --quiet --depth 1 --branch main https://github.com/Cici0225/menkou-ui.git ui-src
           mkdir -p tweak/swift
           cp ui-src/Sources/MenkouUIPrototype/*.swift tweak/swift/
-          rm -f tweak/swift/MenkouUIPrototypeApp.swift
+          rm -f tweak/swift/MenkouUIPrototypeApp.swift tweak/swift/MenkouRuntimeStub.swift
           ls -la tweak/swift
 
           mkdir -p build
