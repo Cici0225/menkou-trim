@@ -15,6 +15,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Apply v13 fixes (routing + branding + icon)
+        run: |
+          set -euo pipefail
+          mkdir -p assets
+          curl -L --fail --retry 5 --retry-delay 5 -o assets/appicon.png "https://aka.doubaocdn.com/s/ed7xqWpTez"
+          python3 - <<'PY'
+          import base64
+          data = open('assets/appicon.png', 'rb').read()
+          assert len(data) > 10000, len(data)
+          open('assets/appicon.png.b64', 'w').write(base64.b64encode(data).decode('ascii'))
+          PY
+          python3 tools/apply_v13.py
+
       - name: Build arm64 iOS dylib (ObjC hooks + SwiftUI Liquid Glass bar)
         run: |
           set -euo pipefail
